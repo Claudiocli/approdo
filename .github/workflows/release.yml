@@ -1,0 +1,49 @@
+name: APK
+on:
+  push:
+    branches: [master]
+    paths: ["app/**", "tests/**", "*.gradle", ".github/workflows/release.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.11.1" }
+      - run: tests/run.sh
+      - name: Compila l'APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          VERSION_CODE: ${{ github.run_number }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/approdo.jks"
+            export KEYSTORE_FILE="$RUNNER_TEMP/approdo.jks"
+          else
+            echo "::warning::Nessuna chiave di firma: uso una chiave di prova"
+          fi
+          gradle --no-daemon assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk approdo.apk
+      - name: Pubblica la release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="v$(sed -n 's/.*versionName "\(.*\)".*/\1/p' app/build.gradle)"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" approdo.apk --clobber
+          else
+            gh release create "$tag" approdo.apk --target "$GITHUB_SHA" --title "Approdo ${tag#v}" \
+              --notes "Browser e downloader per Fire TV."
+          fi
