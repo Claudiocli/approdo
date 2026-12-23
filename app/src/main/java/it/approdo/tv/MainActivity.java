@@ -34,7 +34,6 @@ import android.widget.Toast;
 
 import java.io.File;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 
@@ -47,6 +46,7 @@ public class MainActivity extends Activity {
     private final TextView[] tabs = new TextView[TABS.length];
     private FrameLayout content;
     private int screen = HOME;
+    private Explorer explorer;
 
     private LinearLayout browserScreen;
     private BrowserView browser;
@@ -66,9 +66,14 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         store = new Store(this);
+        explorer = new Explorer(this, new Explorer.Screen() {
+            @Override public void refresh() { refreshFiles(); }
+            @Override public void open(File f) { openFile(f); }
+        });
 
         LinearLayout root = Ui.row(this);
         root.setBackgroundColor(Ui.BG);
+        root.setFitsSystemWindows(true); // Android 15+ disegna sotto le barre di sistema
 
         LinearLayout rail = Ui.column(this);
         rail.setBackgroundColor(Ui.PANEL);
@@ -99,6 +104,7 @@ public class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         browser.web.onResume();
+        refreshFiles(); // il permesso può essere appena cambiato
         ui.post(tick);
     }
 
@@ -164,6 +170,8 @@ public class MainActivity extends Activity {
             }
             show(HOME);
             tabs[HOME].requestFocus();
+        } else if (screen == FILES && explorer.up()) {
+            return;
         } else if (screen != HOME) {
             show(HOME);
             tabs[HOME].requestFocus();
@@ -290,7 +298,7 @@ public class MainActivity extends Activity {
     }
 
     private void showSettings() {
-        LinearLayout col = page("Opzioni", "Approdo 1.0.0");
+        LinearLayout col = page("Opzioni", "Approdo 1.1.0");
         col.addView(option("Motore di ricerca: " + Store.ENGINES[store.engine()], () -> {
             store.nextEngine();
             show(SETTINGS);
@@ -311,7 +319,10 @@ public class MainActivity extends Activity {
                 })));
         col.addView(Ui.text(this, "Nel browser: frecce = puntatore, OK = clic, ◀◀ ▶▶ = scorri la pagina,\n"
                 + "☰ = barra degli indirizzi, Indietro = pagina precedente.\n\n"
-                + "Installa soltanto app di cui conosci la provenienza.", 14, Ui.MUTED),
+                + "Installa soltanto app di cui conosci la provenienza.\n\n"
+                + "Privacy: Approdo non ha account, pubblicità né statistiche e non invia dati allo sviluppatore.\n"
+                + "Preferiti e cronologia restano su questo dispositivo. I siti che visiti e il motore di ricerca\n"
+                + "ricevono i dati che riceverebbero da qualsiasi browser.", 14, Ui.MUTED),
                 Ui.lp(-1, -2, 0, dp(16), 0, 0));
     }
 
@@ -410,6 +421,14 @@ public class MainActivity extends Activity {
         return t;
     }
 
+    /** Ridisegna la schermata File lasciando il fuoco dov'era: menu o elenco. */
+    private void refreshFiles() {
+        if (screen != FILES) return;
+        boolean inMenu = ((View) tabs[0].getParent()).hasFocus();
+        show(FILES);
+        if (!inMenu) explorer.focusFirst();
+    }
+
     // ---- download e file ---------------------------------------------------
 
     private void download(String url, String agent, String cookie) {
@@ -420,13 +439,7 @@ public class MainActivity extends Activity {
     }
 
     private void showFiles() {
-        LinearLayout col = page("File", "Download in corso e file salvati.");
-        if (screen == FILES) tabs[FILES].requestFocus();
-        final List<File> done = new ArrayList<>();
-        File[] found = Downloads.dir(this).listFiles((d, n) -> !n.endsWith(".part"));
-        if (found != null) done.addAll(Arrays.asList(found));
-        java.util.Collections.sort(done, (a, b) -> Long.compare(b.lastModified(), a.lastModified()));
-
+        LinearLayout col = page("File", "OK apre. Tieni premuto OK (o ⋮) per rinominare, copiare, spostare, eliminare.");
         for (final Transfer t : Downloads.ALL) {
             if (t.state == Transfer.State.DONE || t.state == Transfer.State.CANCELLED) continue;
             LinearLayout card = Ui.column(this);
@@ -460,30 +473,14 @@ public class MainActivity extends Activity {
                 boolean failed = t.state == Transfer.State.FAILED;
                 info.setTextColor(failed ? Color.parseColor("#FF7A85") : Ui.MUTED);
                 info.setText(failed ? "Non riuscito: " + t.error
-                        : size(t.received) + (t.total > 0 ? " di " + size(t.total) + "  ·  " + t.percent() + "%" : ""));
+                        : Explorer.size(t.received) + (t.total > 0 ? " di " + Explorer.size(t.total) + "  ·  " + t.percent() + "%" : ""));
                 action.setText(failed ? "Chiudi" : "Annulla");
             };
             update.run();
             live.add(update);
         }
 
-        for (final File f : done) {
-            LinearLayout row = Ui.row(this);
-            row.setPadding(dp(16), dp(10), dp(10), dp(10));
-            row.setBackground(Ui.box(this, Ui.PANEL, 18));
-            LinearLayout names = Ui.column(this);
-            names.addView(oneLine(Ui.title(this, f.getName(), 16)));
-            names.addView(Ui.text(this, size(f.length()), 12, Ui.MUTED));
-            row.addView(names, new LinearLayout.LayoutParams(0, -2, 1));
-            boolean apk = f.getName().toLowerCase(Locale.ROOT).endsWith(".apk");
-            row.addView(Ui.button(this, apk ? "Installa" : "Apri", v -> openFile(f)));
-            row.addView(Ui.button(this, "Elimina", v -> confirm("Eliminare " + f.getName() + "?", () -> {
-                if (!f.delete()) toast("Non riesco a eliminare il file");
-                show(FILES);
-            })), Ui.lp(-2, -2, dp(10), 0, 0, 0));
-            col.addView(row, Ui.lp(-1, -2, 0, 0, 0, dp(10)));
-        }
-        if (col.getChildCount() == 2) col.addView(Ui.text(this, "Nessun file, per ora.", 16, Ui.MUTED));
+        explorer.show(col);
     }
 
     private void openFile(File f) {
@@ -510,10 +507,5 @@ public class MainActivity extends Activity {
         } catch (ActivityNotFoundException e) {
             toast("Nessuna app sa aprire questo file");
         }
-    }
-
-    private static String size(long b) {
-        if (b < 1024 * 1024) return (b / 1024) + " KB";
-        return String.format(Locale.ITALY, "%.1f MB", b / 1048576.0);
     }
 }

@@ -1,4 +1,5 @@
 import com.sun.net.httpserver.HttpServer;
+import it.approdo.tv.FileOps;
 import it.approdo.tv.Transfer;
 import it.approdo.tv.Urls;
 
@@ -7,6 +8,7 @@ import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.file.Files;
 import java.util.Arrays;
+import java.util.concurrent.Callable;
 
 /** Prove di indirizzi e download. Esecuzione: tests/run.sh */
 public class CoreTest {
@@ -17,6 +19,42 @@ public class CoreTest {
             failures++;
             System.out.println("FAIL atteso " + want + ", ottenuto " + got);
         }
+    }
+
+    static void fails(Callable<?> c) {
+        try {
+            c.call();
+            failures++;
+            System.out.println("FAIL: doveva dare errore");
+        } catch (Exception expected) {
+            // bene
+        }
+    }
+
+    static void files() throws Exception {
+        File root = Files.createTempDirectory("ops").toFile();
+        File a = FileOps.newFolder(root, "a"), b = FileOps.newFolder(root, "b");
+        Files.write(new File(a, "x.txt").toPath(), new byte[] {1, 2, 3});
+        fails(() -> FileOps.newFolder(root, "../fuori"));
+        fails(() -> FileOps.copy(a, a));
+        fails(() -> FileOps.move(a, a));
+        eq("a", FileOps.copy(a, b).getName());
+        eq("a (2)", FileOps.copy(a, b).getName());
+        eq(3L, new File(b, "a/x.txt").length());
+        File moved = FileOps.move(new File(a, "x.txt"), b);
+        eq(true, moved.isFile() && !new File(a, "x.txt").exists());
+        fails(() -> FileOps.rename(moved, "a"));
+        eq("y.txt", FileOps.rename(moved, "y.txt").getName());
+        eq("a", FileOps.list(b)[0].getName());
+        // un collegamento si elimina senza toccare ciò a cui punta
+        File keep = FileOps.newFolder(root, "tieni");
+        Files.write(new File(keep, "z").toPath(), new byte[] {1});
+        Files.createSymbolicLink(new File(b, "link").toPath(), keep.toPath());
+        FileOps.delete(b);
+        eq(false, b.exists());
+        eq(true, new File(keep, "z").isFile());
+        FileOps.delete(root);
+        eq(false, root.exists());
     }
 
     public static void main(String[] args) throws Exception {
@@ -72,6 +110,7 @@ public class CoreTest {
         eq(2, dir.list().length); // nessun .part rimasto
 
         s.stop(0);
+        files();
         System.out.println(failures == 0 ? "OK" : failures + " errori");
         System.exit(failures == 0 ? 0 : 1);
     }

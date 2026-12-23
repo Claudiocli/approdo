@@ -11,6 +11,7 @@ import android.webkit.MimeTypeMap;
 
 import java.io.File;
 import java.io.FileNotFoundException;
+import java.io.IOException;
 import java.util.Locale;
 
 /** Passa un file scaricato al programma che lo deve aprire (sola lettura). */
@@ -19,7 +20,7 @@ public class ApkProvider extends ContentProvider {
 
     static Uri uriFor(File f) {
         return new Uri.Builder().scheme("content").authority("it.approdo.tv.files")
-                .appendPath(f.getName()).build();
+                .appendPath(f.getAbsolutePath()).build();
     }
 
     static String mimeFor(String name) {
@@ -29,11 +30,19 @@ public class ApkProvider extends ContentProvider {
         return m != null ? m : "application/octet-stream";
     }
 
+    /** Solo file della memoria: mai quelli privati dell'app (cookie, impostazioni). */
     private File file(Uri uri) throws FileNotFoundException {
-        String name = uri.getLastPathSegment();
-        if (name == null || name.contains("/") || name.startsWith(".")) throw new FileNotFoundException();
-        File f = new File(Downloads.dir(getContext()), name);
-        if (!f.isFile()) throw new FileNotFoundException(name);
+        String path = uri.getLastPathSegment();
+        if (path == null || !path.startsWith("/")) throw new FileNotFoundException();
+        File f = new File(path);
+        try {
+            if (!f.isFile() || FileOps.inside(f, new File(getContext().getApplicationInfo().dataDir))
+                    || f.getCanonicalPath().startsWith("/proc/")) {
+                throw new FileNotFoundException(path);
+            }
+        } catch (IOException e) {
+            throw new FileNotFoundException(path);
+        }
         return f;
     }
 

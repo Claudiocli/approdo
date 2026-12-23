@@ -2,13 +2,13 @@ plugins { id "com.android.application" }
 
 android {
     namespace "it.approdo.tv"
-    compileSdk 34
+    compileSdk 36
     defaultConfig {
         applicationId "it.approdo.tv"
         minSdk 22        // Fire OS 5
-        targetSdk 33
+        targetSdk 36
         versionCode((System.getenv("VERSION_CODE") ?: "1") as int)
-        versionName "1.0.0"
+        versionName "1.1.0"
     }
     // La chiave di firma arriva dall'ambiente (GitHub Actions): non sta mai nel repository.
     def keystore = System.getenv("KEYSTORE_FILE")
